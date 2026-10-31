@@ -7,7 +7,7 @@
 /* Bump on every deploy, and bump VERSION in sw.js to match so the old cache is
    dropped. This string is rendered bottom-right: if it has not changed on the
    device, the device is still running the old build. */
-var VERSION = 'v1.7.0';
+var VERSION = 'v1.7.1';
 
 /* ---------------------------------------------------------------- mixing */
 
@@ -279,18 +279,52 @@ function initAudio() {
   } catch (e) { audioCtx = null; }
 }
 
+/* After the iPad sleeps (or Siri, a call, an app switch) iOS leaves the context
+   'interrupted' or 'suspended', and resume() often never comes back: the app stays
+   silent until it is relaunched (Pixel Lab bug report, 2026-10-30). A fresh context
+   made inside a real tap always starts, so a context that is not running is
+   replaced, not resumed. Decoded clips are kept (an AudioBuffer plays on any
+   context). Call this inside a real tap. */
+function resumeAudio() {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!audioCtx || !AC || audioCtx.state === 'running') return;
+  var old = audioCtx, next;
+  try { next = new AC(); } catch (e) { return; }
+  stopSources();
+  audioCtx = next;
+  gainNode = audioCtx.createGain();
+  gainNode.connect(audioCtx.destination);
+  try { old.close(); } catch (e) {}
+  // a silent blip inside the tap is what actually unlocks iOS audio
+  var blip = audioCtx.createBufferSource();
+  blip.buffer = audioCtx.createBuffer(1, 1, 22050);
+  blip.connect(audioCtx.destination);
+  blip.start(0);
+}
+
+/* Outside a tap (the app coming back to the front): ask nicely, nothing more. */
+function nudgeAudio() {
+  if (!audioCtx || audioCtx.state === 'running') return;
+  var p = audioCtx.resume();
+  if (p && p.catch) p.catch(function () {});
+}
+
 function loadClip(rel) {
   if (Object.prototype.hasOwnProperty.call(buffers, rel)) return Promise.resolve(buffers[rel]);
+  var ctx = audioCtx;
   return fetch('voice/' + rel).then(function (r) {
     if (!r.ok) throw new Error('missing');
     return r.arrayBuffer();
   }).then(function (raw) {
     return new Promise(function (resolve, reject) {
-      audioCtx.decodeAudioData(raw, resolve, reject);   // callback form for older Safari
+      ctx.decodeAudioData(raw, resolve, reject);   // callback form for older Safari
     });
   }).then(function (buf) {
     buffers[rel] = buf; return buf;
-  }).catch(function () { buffers[rel] = null; return null; });
+  }).catch(function () {
+    if (ctx !== audioCtx) return loadClip(rel);   // replaced mid-decode: not a missing clip
+    buffers[rel] = null; return null;
+  });
 }
 
 function stopSources() {
@@ -315,7 +349,7 @@ function say(clips, text) {
   if (live && text) live.textContent = text;
   if (!soundOn) return;
   if (!audioCtx) { speakFallback(text); return; }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  nudgeAudio();
 
   var token = ++playToken;
   stopSources();
@@ -688,12 +722,18 @@ function init() {
     $('app').hidden = false;
     setTimeout(function () { $('splash').remove(); }, 500);
     initAudio();
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    nudgeAudio();
     say([uiClip('welcome')], 'Tap two colors to mix them!');
     preloadVoice();
     render();
   });
 
+  // Every kind of tap gets a chance to bring sound back (iOS trusts touchend and
+  // click more than pointerdown for starting audio); coming back to the front only asks.
+  ['pointerdown', 'touchend', 'click'].forEach(function (t) {
+    document.addEventListener(t, resumeAudio, { capture: true, passive: true });
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) nudgeAudio(); });
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   setMode(mode, false);
   render();
