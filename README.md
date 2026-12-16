@@ -108,7 +108,8 @@ since ~190 immutable files should never cost a round trip. The service worker is
 registered with `updateViaCache: 'none'` and installs its shell with `{cache: 'reload'}`,
 because a browser serving a cached `sw.js` (or a fresh worker installing a stale shell
 through the HTTP cache) will otherwise pin a device to an old build indefinitely. When a
-new worker takes over, the page reloads itself once.
+new worker takes over, the page does not reload: it is already running the new shell, and
+a reload a few seconds after launch threw her back to the splash (removed in v1.7.2).
 
 To cut a release, bump **both** `VERSION` in `app.js` (what gets displayed) and `VERSION`
 in `sw.js` (what names the cache). They are deliberately separate: the displayed string

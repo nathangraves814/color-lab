@@ -7,7 +7,7 @@
 /* Bump on every deploy, and bump VERSION in sw.js to match so the old cache is
    dropped. This string is rendered bottom-right: if it has not changed on the
    device, the device is still running the old build. */
-var VERSION = 'v1.7.1';
+var VERSION = 'v1.7.2';
 
 /* ---------------------------------------------------------------- mixing */
 
@@ -745,13 +745,11 @@ else init();
 if ('serviceWorker' in navigator) {
   // updateViaCache:'none' stops the browser serving a cached sw.js, which is how a
   // device can otherwise pin itself to an old build indefinitely.
-  var hadController = !!navigator.serviceWorker.controller;
-  var reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', function () {
-    if (!hadController || reloading) return;   // first install needs no reload
-    reloading = true;
-    location.reload();
-  });
+  // No reload when a new worker takes over (removed in v1.7.2). The new worker
+  // finishes installing, voice pack and all, a few seconds into the first launch
+  // after a deploy, so the reload threw her back to the splash just after she
+  // tapped "Let's mix!". Nothing needed it: the shell is network-first, so this
+  // page is already running the new code. Creature Lab hit and fixed the same bug.
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
       .then(function (reg) { reg.update(); })
